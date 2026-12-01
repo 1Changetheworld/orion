@@ -403,19 +403,6 @@ def _flush_to_graph(snap: dict) -> None:
     if not snap.get("last_contact"):
         return
 
-    try:
-        graph = json.loads(GRAPH_PATH.read_text(encoding="utf-8"))
-    except Exception:
-        return
-
-    nodes = graph.setdefault("nodes", {})
-    existing_id = None
-    for nid, n in nodes.items():
-        if n.get("type") == "cross_interface_contact" \
-           and "last_seen" in (n.get("tags") or []):
-            existing_id = nid
-            break
-
     lc = snap["last_contact"]
     content = (
         f"Last cross-interface contact: {lc.get('iso', '')} "
@@ -426,31 +413,47 @@ def _flush_to_graph(snap: dict) -> None:
            if snap.get('channel_last_seen') else "")
     )
 
-    now = time.time()
-    if existing_id is not None:
-        n = nodes[existing_id]
-        n["content"] = content
-        n["last_confirmed_at"] = now
-        n["last_seen"] = now
-        n["confidence"] = 1.0
-    else:
-        new_id = str(graph.get("next_id", len(nodes)))
-        graph["next_id"] = int(new_id) + 1
-        nodes[new_id] = {
-            "content": content,
-            "type": "cross_interface_contact",
-            "confidence": 1.0,
-            "tags": ["contact", "last_seen", "cross_interface", "activity",
-                     "speak", "talked", "spoke", "claustrum"],
-            "created": now,
-            "last_confirmed_at": now,
-            "aliases": [],
-            "summary": "claustrum-maintained: most recent cross-interface contact",
-            "last_seen": now,
-        }
+    # Locked, recorded, atomic write via orion_graph_io (2026-11-30). The old
+    # read-whole-file / write_text pattern ran every 60s unlocked and unrecorded:
+    # it tripped orion_integrity's UNRECORDED WRITE alarm and could erase nodes
+    # other services wrote between our read and our write.
+    def _mutate(graph):
+      nodes = graph.setdefault("nodes", {})
+      existing_id = None
+      for nid, n in nodes.items():
+          if n.get("type") == "cross_interface_contact" \
+             and "last_seen" in (n.get("tags") or []):
+              existing_id = nid
+              break
+      now = time.time()
+      if existing_id is not None:
+          n = nodes[existing_id]
+          n["content"] = content
+          n["last_confirmed_at"] = now
+          n["last_seen"] = now
+          n["confidence"] = 1.0
+      else:
+          new_id = str(graph.get("next_id", len(nodes)))
+          graph["next_id"] = int(new_id) + 1
+          nodes[new_id] = {
+              "content": content,
+              "type": "cross_interface_contact",
+              "confidence": 1.0,
+              "tags": ["contact", "last_seen", "cross_interface", "activity",
+                       "speak", "talked", "spoke", "claustrum"],
+              "created": now,
+              "last_confirmed_at": now,
+              "aliases": [],
+              "summary": "claustrum-maintained: most recent cross-interface contact",
+              "last_seen": now,
+          }
 
-    GRAPH_PATH.write_text(json.dumps(graph, indent=2, default=str),
-                          encoding="utf-8")
+      return True
+
+    import orion_graph_io
+    if not orion_graph_io.update_graph(_mutate, reason="claustrum: contact node",
+                                       path=GRAPH_PATH):
+        return
 
     # Ring the bell — but ONLY when the conscious record actually changed.
     # This is the load-bearing line for cohesion: the brain service (:5556)
