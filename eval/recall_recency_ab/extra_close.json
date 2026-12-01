@@ -1,0 +1,4 @@
+[{"content": "GEN 103 attendance: the +5% bonus requires 5 or fewer absences.",
+  "type": "fact", "tags": ["gen", "103", "attendance", "absences", "bonus", "consolidated", "sleep", "fact"], "age_s": 5788800, "h_personal": 1825.0, "recall_count": 20},
+ {"content": "James just told me: GEN 103 bonus now allows up to 6 absences.",
+  "type": "fact", "tags": ["voice", "user"], "age_s": 900}]
