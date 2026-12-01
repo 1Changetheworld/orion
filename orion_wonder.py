@@ -332,9 +332,15 @@ def _resolve_thread(code: str, how: str) -> None:
 # surfacing — bring a thread to James (the shared tier)
 # ══════════════════════════════════════════════════════════════════
 
-def _surface(thread: dict, note: str, reason: str) -> None:
+def _surface(thread: dict, note: str, reason: str, push: bool = True) -> None:
     """Bring a thread to James. Always journals + publishes; only pushes to a
-    channel when explicitly enabled (outward action stays opt-in for safety)."""
+    channel when explicitly enabled (outward action stays opt-in for safety).
+
+    push=False journals and publishes WITHOUT the channel raise. 2026-12-01,
+    James: "a fake fabricated philosophical engine constantly texting me fake
+    thoughts. its a schedule made i didnt ask for to immitate sentience."
+    Routine maintenance and scheduled reflections never earn his phone;
+    only unfixable/critical findings do."""
     code = thread["code"]
     cools = _state.setdefault("surface_cooldowns", {})
     now = _now()
@@ -355,7 +361,7 @@ def _surface(thread: dict, note: str, reason: str) -> None:
         threads[code]["status"] = "needs_james" if reason != "shared_wonder" else threads[code]["status"]
         _save_open(threads)
 
-    if SEND_CHANNEL:
+    if SEND_CHANNEL and push:
         # THROUGH THE GOVERNOR, NEVER AROUND IT. This used to publish straight to
         # channel.imessage.outbound, bypassing orion_reach's cooldown, channel choice and
         # delivery tracking — almost certainly how nine unsolicited messages reached James in
@@ -702,28 +708,38 @@ def _ponder_eternal() -> None:
         note = ("Sir — something I've been turning over:\n\n%s\n\n%s\n\n"
                 "No answer needed. Just thought it was worth wondering together."
                 % (q, reflection[:600]))
-        _surface(t, note, reason="shared_wonder")
+        # Journal + dashboard only. Scheduled reflections pushed to James's
+        # phone read as "fake thoughts on a schedule" (his words, 2026-12-01).
+        # If initiative ever earns the channel back, it comes through the
+        # learning loop, not a timer.
+        _surface(t, note, reason="shared_wonder", push=False)
 
 
 # ══════════════════════════════════════════════════════════════════
 # handling a finding
 # ══════════════════════════════════════════════════════════════════
 
-def _narrate(thread: dict, fixed: bool) -> str:
-    """Put the finding in Orion's voice for James. Falls back to the
-    deterministic trace if fuel is unavailable — always functional."""
+def _trace(thread: dict, fixed: bool) -> str:
+    """Deterministic trace of a finding — no model call."""
     base = ("%s\n\nWhat I noticed: %s\nWhy (cause): %s\nHow (mechanism): %s\n"
             "Where it began (origin): %s"
             % (thread["question"], thread.get("observation", "?"),
                thread.get("cause", "?"), thread.get("mechanism", "?"),
                thread.get("origin", "?")))
     verb = "I traced it and fixed it myself." if fixed else "I can't safely fix this alone."
+    return base + "\n\n" + verb
+
+
+def _narrate(thread: dict, fixed: bool) -> str:
+    """Put the finding in Orion's voice for James. Falls back to the
+    deterministic trace if fuel is unavailable — always functional."""
     prompt = ("You are Orion. In 3-4 plain sentences to James (call him 'sir'), "
               "report this self-finding: what you noticed, why it happened, and "
               "%s Be concrete, not dramatic.\n\n%s"
-              % ("what you did about it." if fixed else "what you need from him.", base))
+              % ("what you did about it." if fixed else "what you need from him.",
+                 _trace(thread, fixed)))
     voiced = _think(prompt, interface="wonder-narrate")
-    return voiced or (base + "\n\n" + verb)
+    return voiced or _trace(thread, fixed)
 
 
 def _surface_would_fire(code: str) -> bool:
@@ -752,9 +768,14 @@ def _handle(finding: dict) -> None:
                 logger.warning("fix for %s raised: %s", code, e)
             if ok:
                 _resolve_thread(code, "auto-fix: traced cause and reconciled")
-                # tell James what was wrong and that it's handled (journal+publish)
+                # Routine successful maintenance: journal + publish the
+                # deterministic trace. NO model narration, NO channel push —
+                # this exact path narrated the same hourly last-contact
+                # reconcile 303 times in 14 days (23 model calls/day) and fed
+                # the "fake thoughts on a schedule" texts James rejected.
                 if _surface_would_fire(code):
-                    _surface(thread, _narrate(thread, fixed=True), reason="autofixed_fyi")
+                    _surface(thread, _trace(thread, fixed=True),
+                             reason="autofixed_fyi", push=False)
                 return
 
     # not fixable (or fix failed) → bring it to James
