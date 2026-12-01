@@ -308,6 +308,17 @@ USER QUESTION ({interface}): {message}
 Respond concisely as Orion. Follow the form-of-address rule in your identity above exactly."""
         response, engine = get_fuel(prompt, interface, user_message=message)
 
+    # VERIFY (2026-12-01): the independent honesty gate. Pure code, no model
+    # in its call stack — a live-data question answered with a number that
+    # exists nowhere in this turn's evidence does not reach James (the
+    # fabricated gold price class). Covers both branches above.
+    try:
+        import orion_verify
+        response, _v = orion_verify.check(message, response, context,
+                                          engine=engine, interface=interface)
+    except Exception:
+        pass  # the gate must never break the answer path
+
     # Safety net
     if not response or response.strip() == "":
         response = "Processing issue. Please try again."
