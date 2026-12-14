@@ -234,6 +234,21 @@ Respond concisely as Orion. Follow the form-of-address rule in your identity abo
 def think(message, interface="cli", user_id="orion"):
     """Orion's brain. Receives a message, thinks, acts, responds."""
 
+    # COMMITMENTS intake (2026-12-13): "remind me ..." is a WRITE of durable
+    # state, not a conversation. It is stored in the brain and confirmed
+    # natively with the resolved absolute time — no model, no session-bound
+    # timer (the Oct 7 reminder died exactly that way). Unparseable requests
+    # fall through to fuel and are logged as misses.
+    try:
+        import orion_commitments
+        _committed = orion_commitments.try_intake(message, interface)
+        if _committed:
+            memory.memorize(message, _committed[:300], interface)
+            return {"response": _committed, "engine": "native:commitment",
+                    "task_type": "commitment", "interface": interface}
+    except Exception:
+        pass  # intake must never break the answer path
+
     task = classify(message)
 
     # ── COMMANDS: Execute immediately ──
